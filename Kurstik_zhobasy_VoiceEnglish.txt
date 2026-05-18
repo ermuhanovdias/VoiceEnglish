@@ -1,0 +1,807 @@
+МАЗМҰНЫ
+КІРІСПЕ	3
+1. ҚОЙЫЛЫМ БӨЛІМІ	5
+   1.1 Есепті тұжырымдау	5
+   1.2 Есеп шешімдеріне шолу	5
+   1.3 Кіріс және шығыс мәліметтері	6
+   1.4 Бағдарламаға қойылатын талаптар	7
+2. ЖОБАЛЫҚ БӨЛІМ	8
+   2.1 Жоба құрылымы	8
+   2.2 Алгоритмдер	9
+   2.3 Идентификаторлар кестесі	10
+   2.4 Пайдаланушы интерфейсі	11
+   2.5 Әкімші панелі	12
+3. ИНСТРУМЕНТАЛДЫҚ ҚҰРАЛДАР	14
+   3.1 Операциялық жүйе	13
+   3.2 Бағдарламалау ортасы	14
+   3.3 Бағдарламалық қамтамасыз ету	14
+4. ЭКСПЛУАТАЦИЯ	15
+   4.1 Аппараттық талаптар	15
+   4.2 Бағдарламашыға нұсқау	15
+   4.3 Тұтынушыға нұсқау	16
+   4.4 Әкімшіге арналған ескертулер	17
+ҚОРЫТЫНДЫ	18
+ҚОЛДАНЫЛҒАН ҚАЙНАР КӨЗДЕР	18
+ҚОСЫМША — Негізгі код листингі	19
+
+
+================================================================================
+КІРІСПЕ
+================================================================================
+
+Қазіргі қоғамда шетел тілін меңгеру — білім беру мен мансаптың маңызды бөлігі.
+Ағылшын тілін ауызша меңгеруде дыбыстау дағдысы, жедел кері байланыс және
+жүйелі жаттығу қажет. Көптеген оқушылар сөздік қорды білсе де, нақты
+сөйлеуде қиналады.
+
+Осы курстық жобада VoiceEnglish — ағылшын тілін дауыс арқылы үйренуге
+арналған Android қосымшасы әзірленді. Жоба тыңдау-қайталау жаттығуларын,
+сөздік карточкаларды, суретті атау ойынын және прогресті Supabase арқылы
+синхрондауды біріктіреді.
+
+Мақсат: пайдаланушыға микрофон арқылы ағылшын сөйлемдерін айтып, автоматты
+бағалау алуға және ойын элементтерімен прогресті бақылауға мүмкіндік беретін
+мобильді қосымша құру.
+
+Міндеттер:
+- дыбыстық жаттығу модулін (SpeechRecognizer + TTS) құру;
+- айтылуды салыстыру алгоритмін (PronunciationCoach) енгізу;
+- сөздік карточкалар мен суретті атау ойынын қосу;
+- жергілікті тіркелу/кіру және Supabase синхрондауын қамтамасыз ету;
+- әкімші панелін арқылы контент пен статистиканы басқару.
+
+
+================================================================================
+1. ҚОЙЫЛЫМ БӨЛІМІ
+================================================================================
+
+1.1 Есепті тұжырымдау
+---------------------
+Тақырып: «VoiceEnglish: дауыс арқылы ағылшын тілін үйрену Android-қосымшасы».
+
+Жоба 20 дыбыстық жаттығудан тұратын каталог, сөздік базасы, «Picture Naming»
+ойыны, профиль (XP, streak) және әкімші панелін қамтиды. Технологиялар:
+Kotlin, Jetpack Compose, Android Speech API, Supabase (PostgREST + Auth).
+
+1.2 Есеп шешімдеріне шолу
+--------------------------
+- Дыбыстық жаттығулар — 20 қадам: тыңдау, қайталау, баға.
+- PronunciationCoach — желіден тәуелсіз сөз/таңба сәйкестігі.
+- Vocabulary — карточкалар, mastery, Supabase синхрон.
+- Picture Naming — суретке сәйкес сөзді дауыспен айту.
+- Auth — email/пароль (SHA-256, DataStore).
+- Әкімші панелі — Supabase деректерін көру, қосу, өңдеу, жою; статистика;
+  сөздік seed; ойыншы прогрессін нөлдеу және барлық сөздерді ашу.
+- Supabase — vocab_words, player_progress, voice_exercise_progress, profiles.
+
+1.3 Кіріс және шығыс мәліметтері
+--------------------------------
+Кіріс: дауыс (микрофон), email/пароль, әкімші email/пароль (local.properties),
+сөз/ойыншы/mastery/voice/profile өрістері (админ формалар).
+
+Шығыс: транскрипция, pronunciation score (0–1), сөз бойынша feedback,
+XP/streak, жаттығу completion, сөздік mastery; админ үшін — dashboard
+санауыштары, CRUD нәтижелері, қате/сәтті хабарлама мәтіндері.
+
+1.4 Бағдарламаға қойылатын талаптар
+-----------------------------------
+- Android 8.0+ (minSdk 26), RECORD_AUDIO, INTERNET рұқсаттары.
+- UI: Material 3, Compose Navigation, төменгі табтар.
+- Қауіпсіздік: пайдаланушы парольдері SHA-256; әкімші логині BuildConfig
+  арқылы (local.properties → Gradle); админ сессиясы DataStore-да.
+- Әкімші панелі тек Supabase қосылғанда толық жұмыс істейді.
+- Өнімділік: офлайн pronunciation scoring; Supabase — синхрондау үшін.
+
+
+================================================================================
+2. ЖОБАЛЫҚ БӨЛІМ
+================================================================================
+
+2.1 Жоба құрылымы
+-----------------
+app/src/main/java/com/example/voiceenglish/
+├── MainActivity.kt, VoiceEnglishApplication.kt
+├── VoiceLessonViewModel.kt, VocabularyViewModel.kt
+├── auth/          — AuthRepository, AuthViewModel
+├── admin/         — AdminViewModel, AdminRepository, AdminCredentialVerifier
+├── ui/admin/      — AdminLoginScreen, AdminPanelScreen, AdminPanelTabs
+├── data/          — каталогтар, DataStore
+├── pronunciation/ — PronunciationCoach
+├── progress/      — XP, жаттығу прогресі
+├── supabase/      — клиент, DTO, репозиторийлер
+├── speech/        — Whisper (опционал)
+└── ui/            — Compose экрандар
+
+Архитектура: MVVM + Repository; UI — Compose; деректер — DataStore (локаль)
++ Supabase (бұлт).
+
+2.2 Алгоритмдер
+---------------
+1. Кіру/тіркелу: email нормализация → SHA-256 → DataStore салыстыру.
+2. Дыбыстық сабақ: TTS фразаны оқиды → SpeechRecognizer тыңдайды →
+   PronunciationCoach.evaluate() → маска/XP жаңарту.
+3. Жаттығу ашу: алдыңғы exercise completed болса, келесі ашылады.
+4. Сурет ойыны: каталог суреті → дауыс → сәйкестік тексеру.
+5. Синхрон: UserProgressCoordinator — сессия өзгергенде Supabase pull/push.
+6. Әкімші кіру: email/пароль → AdminCredentialVerifier (SHA-256 hash салыстыру)
+   → AdminSessionStore.isLoggedIn = true → AdminPanelScreen.
+7. Админ CRUD: AdminRepository → PostgREST upsert/delete → refreshAll() +
+   UserProgressCoordinator.reloadAllProgress().
+
+2.3 Идентификаторлар кестесі
+----------------------------
+Кесте 1 — Бағдарламалық қамтамасыз ету
+
+| Атауы              | Сипаттама              | Қолданылуы                    |
+|--------------------|------------------------|-------------------------------|
+| Android Studio     | IDE                    | Kotlin, Gradle, эмулятор      |
+| Kotlin 2.x         | Тіл                    | Бүкіл логика                  |
+| Jetpack Compose    | UI                     | Экрандар, навигация           |
+| Supabase           | BaaS                   | PostgreSQL, Auth              |
+| SpeechRecognizer   | Android API            | Дауыс кірісі                  |
+| TextToSpeech       | Android API            | Дауыс шығысы                  |
+| DataStore          | Preferences            | Auth, admin session           |
+
+Кесте 2 — Supabase кестелері (SupabaseGameSchema)
+
+| Кесте                    | Негізгі өрістер                                      |
+|--------------------------|------------------------------------------------------|
+| vocab_words              | id, english, kazakh, example_en, difficulty          |
+| vocab_mastery            | user_id, word_id, unlocked, correct_count            |
+| player_progress          | user_id, total_xp, picture_round_index, day_streak   |
+| voice_exercise_progress  | user_id, exercise_id, passed_phrase_mask, completed  |
+| profiles (қосымша)       | id, display_name, email                              |
+
+Кесте 3 — Әкімші панелі модульдері
+
+| Файл / класты           | Мақсаты                                           |
+|-------------------------|---------------------------------------------------|
+| AdminCredentialVerifier | local.properties-тен email/hash тексеру           |
+| AdminSessionStore       | Кіру күйін DataStore-та сақтау                    |
+| AdminRepository         | Supabase CRUD, dashboard, seed                    |
+| AdminViewModel          | UI state, табтар, мутациялар                      |
+| AdminLoginScreen        | Әкімші кіру формасы                               |
+| AdminPanelScreen        | Табтар, FAB, диалогтар, растаулар                 |
+| AdminPanelTabs.kt       | Әр табтың UI (Overview, Words, …)                 |
+
+2.4 Пайдаланушы интерфейсі
+--------------------------
+Төменгі навигация: Practice | Picture | Words | Профиль.
+
+- Practice Hub — 20 жаттығу тізімі, құлып/ашу статусы.
+- Voice Lesson — фраза, «Тыңдау», «Айту», баға және сөздік feedback.
+- Vocabulary — flip-карточкалар, mastery.
+- Picture Game — сурет + дауыспен атау.
+- Профиль — кіру/тіркелу, статистика, «Әкімші панелі» сілтемесі.
+
+2.5 Әкімші панелі
+-----------------
+Әкімші панелі — VoiceEnglish-тің басқару модулі. Ол қосымшадағы бұлттық
+деректерді (Supabase) және кодтағы статикалық контентті бақылауға арналған.
+Қолжетімділік: Профиль → «Әкімші панелі» → AdminLoginScreen → кіру сәтті
+болса AdminPanelScreen.
+
+2.5.1 Қауіпсіздік және конфигурация
+- Әкімші логині қосымша пайдаланушылар тізімінен бөлек: admin.email және
+  admin.password local.properties файлында; Gradle build кезінде пароль
+  SHA-256 Base64 хэшке айналады (BuildConfig.ADMIN_PASSWORD_HASH).
+- AdminCredentialVerifier кіруді тексереді; дұрыс болса AdminSessionStore
+  сессияны сақтайды.
+- Supabase URL/anon key орнатылмаса, панель ашылады, бірақ деректер жүктелмейді
+  («Supabase қосылмаған» хабарламасы).
+
+2.5.2 Кіру экраны (AdminLoginScreen)
+- Өрістер: Admin email, құпия сөз.
+- Credentials орнатылмағанда қызыл карточка: local.properties нұсқауы.
+- Сәтті кіруден кейін навигация admin/panel маршрутына өтеді; артқа
+  батырма — профильге қайту.
+
+2.5.3 Панель құрылымы (AdminPanelScreen)
+- Жоғарғы жол: тақырып «Әкімші панелі», Refresh, «Шығу».
+- ScrollableTabRow — 7 таб (AdminTab enum).
+- FAB (+): Words, Players, Mastery, Voice, Profiles табтарында жаңа жазба қосу.
+- Өңдеу/жою диалогтары; жою алдында AlertDialog растау.
+- Busy күйінде CircularProgressIndicator.
+
+2.5.4 Табтар және функциялар
+
+Таб «Шолу» (Overview):
+- Статистика карточкалары: сөздер саны, ойыншылар, mastery жолдары,
+  дыбыс прогресс, профильдер — дерекқордан нақты уақытта.
+- «Сөздік seed» — VocabularyDeck.cards мәліметін vocab_words кестесіне upsert.
+- «Жаңарту» — refreshAll().
+- Соңғы 5 профиль тізімі (displayName, email).
+
+Таб «Сөздер» (Words):
+- vocab_words тізімі (english, kazakh, difficulty).
+- Қосу/өңдеу: english, kazakh, example, difficulty (1–3).
+- Жою: mastery байланысты жолдар да жойылады.
+
+Таб «Ойыншылар» (Players):
+- player_progress: XP, day_streak, picture_round_index.
+- Әрекеттер: «Барлық сөз» (барлық сөздерді unlocked), «Нөлдеу» (прогресс
+  қалпына келтіру), өңдеу, жою (mastery + voice + progress + profile).
+
+Таб «Мастерство» (Mastery):
+- vocab_mastery: user_id, word_id, unlocked, correct_count.
+- Іздеу жолағы (user / word).
+- CRUD диалогтары.
+
+Таб «Дыбыс» (Voice):
+- voice_exercise_progress: exercise_id, passed_phrase_mask, completed.
+- 20 жаттығу id-лері VoiceExerciseCatalog-тен таңдалады.
+- CRUD.
+
+Таб «Профиль» (Profiles):
+- profiles кестесі: display_name, email, id.
+- CRUD.
+
+Таб «Контент» (Content) — тек оқу:
+- VoiceExerciseCatalog: 20 жаттығу атауы, id, сөйлем саны.
+- PictureNamingCatalog: раунд саны; прогресс player_progress.picture_round_index
+  арқылы сақталады деп көрсетіледі.
+
+2.5.5 AdminRepository негізгі операциялар
+- fetchDashboard() — барлық кестелерден санау.
+- seedVocabularyDeck() — бастапқы сөздік жүктеу.
+- upsertWord / deleteWord — сөздік CRUD.
+- upsertPlayerProgress / deletePlayerProgress — ойыншы CRUD.
+- upsertMastery / deleteMastery — mastery CRUD.
+- upsertVoiceProgress / deleteVoiceProgress — дыбыс прогресс CRUD.
+- upsertProfile / deleteProfile — профиль CRUD.
+
+Әкімші өзгерісінен кейін UserProgressCoordinator.reloadAllProgress() шақырылады,
+сонда қосымшадағы ойыншылар жаңа деректі көреді.
+
+
+================================================================================
+3. ИНСТРУМЕНТАЛЫҚ ҚҰРАЛДАР
+================================================================================
+
+3.1 Операциялық жүйе
+Windows 10/11 — Android Studio, эмулятор, Gradle үшін.
+
+3.2 Бағдарламалау ортасы
+Android Studio (Kotlin, Compose Preview, Logcat, Device Manager).
+compileSdk/targetSdk 36, JVM 11.
+
+3.3 Бағдарламалық қамтамасыз ету
+- Gradle (Kotlin DSL) — тәуелділіктер.
+- Supabase Dashboard — SQL, RLS саясаттары.
+- local.properties: supabase.url, supabase.anon.key, admin.email, admin.password.
+
+
+================================================================================
+4. ЭКСПЛУАТАЦИЯ
+================================================================================
+
+4.1 Аппараттық талаптар
+Процессор x86_64/ARM, ОЗУ 4+ ГБ, Android 8.0+, микрофон, интернет (синхрон).
+
+4.2 Бағдарламашыға нұсқау
+1. Android Studio → Open → VoiceEnglish.
+2. local.properties толтыру:
+   supabase.url, supabase.anon.key, admin.email, admin.password
+3. Supabase SQL Editor-де SupabaseGameSchema KDoc-тегі DDL орындау.
+   Әкімші панелі үшін profiles кестесі де қажет (қосымшада қолданылса).
+4. Run — эмулятор немесе құрылғы.
+5. Микрофон рұқсатын беру; Logcat — VoiceLessonViewModel.
+
+4.3 Тұтынушыға нұсқау
+1. Қосымшаны ашу → Practice табы.
+2. Жаттығу таңдау → «Тыңдау» → микрофонмен қайталау.
+3. Баға порогтан жоғары — келесі фраза/жаттығу.
+4. Words — сөздерді үйрену; Picture — суретті атау.
+5. Профильде тіркелу — прогресс сақталады.
+6. Әкімші панелі (толық нұсқау):
+   a) Профиль → «Әкімші панелі».
+   b) admin.email және admin.password енгізу (local.properties-тегі мәндер).
+   c) Кіру → 7 таб: Шолу, Сөздер, Ойыншылар, Мастерство, Дыбыс, Профиль, Контент.
+   d) Шолу → «Сөздік seed» (бірінші рет сөздік жүктеу), «Жаңарту».
+   e) Сөздер → + жаңа сөз; карточкада Edit/Delete.
+   f) Ойыншылар → XP/streak көру; қажет болса «Нөлдеу» немесе «Барлық сөз».
+   g) Дыбыс → ойыншы жаттығу прогрессін түзету.
+   h) Шығу → сессия жабылады, профильге оралу.
+
+4.4 Әкімшіге арналған ескертулер
+- admin.password репозиторийге commit етпеңіз (local.properties .gitignore-та).
+- Production-да RLS саясаттарын demo policy орнына auth.uid() тексеруімен ауыстырыңыз.
+- Дыбыстық жаттығу мәтіндері кодта (VoiceExerciseCatalog); өзгерту үшін
+  қайта құрастыру керек, «Контент» табы тек ақпарат көрсетеді.
+
+
+================================================================================
+ҚОРЫТЫНДЫ
+================================================================================
+
+VoiceEnglish курстық жобасында ағылшын тілін дауыс арқылы үйренуге арналған
+Android қосымша әзірленді. 20 дыбыстық жаттығу, pronunciation scoring,
+сөздік модуль, сурет ойыны, жергілікті auth, Supabase синхрондауы және
+толық функционалды әкімші панелі (7 таб, CRUD, dashboard, seed) іске асырылды.
+MVVM + Compose архитектурасы қосымшаны кеңейтуге ыңғайлы етті.
+Алға қойылған міндеттер орындалды; болашақта Whisper интеграциясы мен
+production RLS күшейтілуі мүмкін.
+
+
+================================================================================
+ҚОЛДАНЫЛҒАН ҚАЙНАР КӨЗДЕР
+================================================================================
+
+1. Android Developers — SpeechRecognizer, TextToSpeech.
+   https://developer.android.com
+2. Jetpack Compose Documentation.
+   https://developer.android.com/jetpack/compose
+3. Supabase Kotlin Client.
+   https://supabase.com/docs/reference/kotlin
+4. Ермекбаев, Қ. «Ақпараттық жүйелер негіздері». — Алматы, 2020.
+5. Kotlin Documentation. https://kotlinlang.org
+
+
+================================================================================
+ҚОСЫМША — Негізгі код листингі
+================================================================================
+
+--- 1. MainActivity.kt ---
+package com.example.voiceenglish
+
+import android.Manifest
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.example.voiceenglish.auth.AuthViewModel
+import com.example.voiceenglish.supabase.SupabaseProvider
+import com.example.voiceenglish.picturegame.PictureNamingViewModel
+import com.example.voiceenglish.ui.VoiceEnglishApp
+import com.example.voiceenglish.VocabularyViewModel
+import com.example.voiceenglish.admin.AdminViewModel
+import com.example.voiceenglish.ui.profile.ProfileViewModel
+import com.example.voiceenglish.ui.theme.VoiceEnglishTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val voiceLessonViewModel: VoiceLessonViewModel by viewModels()
+    private val vocabularyViewModel: VocabularyViewModel by viewModels()
+    private val pictureNamingViewModel: PictureNamingViewModel by viewModels()
+    private val authViewModel: AuthViewModel by viewModels()
+    private val profileViewModel: ProfileViewModel by viewModels()
+    private val adminViewModel: AdminViewModel by viewModels()
+
+    private val micPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            voiceLessonViewModel.attachSpeechRecognizer()
+        } else {
+            voiceLessonViewModel.reportMicPermissionDenied()
+            pictureNamingViewModel.reportMicPermissionDenied()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        SupabaseProvider.handleDeeplinks(intent)
+        enableEdgeToEdge()
+        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+
+        setContent {
+            VoiceEnglishTheme {
+                VoiceEnglishApp(
+                    voiceLessonViewModel = voiceLessonViewModel,
+                    vocabularyViewModel = vocabularyViewModel,
+                    pictureNamingViewModel = pictureNamingViewModel,
+                    authViewModel = authViewModel,
+                    profileViewModel = profileViewModel,
+                    adminViewModel = adminViewModel,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        voiceLessonViewModel.attachSpeechRecognizer()
+    }
+
+    override fun onStop() {
+        voiceLessonViewModel.detachSpeechRecognizer()
+        super.onStop()
+    }
+}
+
+
+--- 2. AppDestinations.kt ---
+package com.example.voiceenglish.ui.navigation
+
+object AppDestinations {
+    const val PRACTICE_HUB = "practice/hub"
+    const val PRACTICE_EXERCISE = "practice/exercise/{exerciseId}"
+
+    const val VOCABULARY = "vocabulary"
+    const val PICTURE_GAME = "picture_game"
+    const val PROFILE = "profile"
+    const val LOGIN = "login"
+    const val REGISTER = "register"
+    const val ADMIN_LOGIN = "admin/login"
+    const val ADMIN_PANEL = "admin/panel"
+
+    fun practiceExercise(exerciseId: String): String = "practice/exercise/$exerciseId"
+
+    fun showsBottomNavigation(route: String?): Boolean {
+        if (route == null) return false
+        if (route.startsWith("admin")) return false
+        if (route == LOGIN || route == REGISTER) return false
+        if (route == VOCABULARY || route == PROFILE || route == PRACTICE_HUB || route == PICTURE_GAME) return true
+        if (route.contains("practice/exercise")) return true
+        return false
+    }
+}
+
+
+--- 3. SupabaseProvider.kt ---
+package com.example.voiceenglish.supabase
+
+import android.content.Intent
+import com.example.voiceenglish.BuildConfig
+import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.handleDeeplinks
+import io.github.jan.supabase.createSupabaseClient
+import io.github.jan.supabase.postgrest.Postgrest
+
+object SupabaseProvider {
+
+    fun isConfigured(): Boolean =
+        BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
+
+    @Volatile
+    private var client: SupabaseClient? = null
+
+    private val lock = Any()
+
+    fun clientOrNull(): SupabaseClient? {
+        if (!isConfigured()) return null
+        return client ?: synchronized(lock) {
+            client ?: createSupabaseClient(
+                supabaseUrl = BuildConfig.SUPABASE_URL,
+                supabaseKey = BuildConfig.SUPABASE_ANON_KEY,
+            ) {
+                install(Auth)
+                install(Postgrest)
+            }.also { client = it }
+        }
+    }
+
+    fun handleDeeplinks(intent: Intent) {
+        clientOrNull()?.handleDeeplinks(intent)
+    }
+}
+
+
+--- 4. VoiceEnglishApplication.kt ---
+package com.example.voiceenglish
+
+import android.app.Application
+import com.example.voiceenglish.data.CustomVocabStore
+import com.example.voiceenglish.data.authDataStore
+import com.example.voiceenglish.admin.AdminRepository
+import com.example.voiceenglish.progress.GameProgressRepository
+import com.example.voiceenglish.progress.UserProgressCoordinator
+import com.example.voiceenglish.progress.VoiceExerciseProgressRepository
+import com.example.voiceenglish.supabase.ProgressUserIdStore
+import com.example.voiceenglish.supabase.VocabularyRemoteRepository
+
+class VoiceEnglishApplication : Application() {
+
+    lateinit var gameProgressRepository: GameProgressRepository
+        private set
+
+    lateinit var voiceExerciseProgressRepository: VoiceExerciseProgressRepository
+        private set
+
+    lateinit var vocabularyRemoteRepository: VocabularyRemoteRepository
+        private set
+
+    lateinit var userProgressCoordinator: UserProgressCoordinator
+        private set
+
+    lateinit var adminRepository: AdminRepository
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        val userIdStore = ProgressUserIdStore(authDataStore)
+        gameProgressRepository = GameProgressRepository(this)
+        voiceExerciseProgressRepository = VoiceExerciseProgressRepository(this)
+        vocabularyRemoteRepository = VocabularyRemoteRepository(
+            userIdStore = userIdStore,
+            customVocabStore = CustomVocabStore(this),
+        )
+        userProgressCoordinator = UserProgressCoordinator(
+            app = this,
+            userIdStore = userIdStore,
+            gameProgress = gameProgressRepository,
+            voiceExerciseProgress = voiceExerciseProgressRepository,
+            vocabularyRemote = vocabularyRemoteRepository,
+        )
+        adminRepository = AdminRepository()
+    }
+}
+
+fun Application.requireVoiceEnglishApp(): VoiceEnglishApplication =
+    this as? VoiceEnglishApplication
+        ?: error("Application must be VoiceEnglishApplication")
+
+
+--- 5. PronunciationCoach.kt (evaluate) ---
+object PronunciationCoach {
+
+    private const val WORD_OK_THRESHOLD = 0.72f
+
+    fun evaluate(expected: String, spoken: String): PronunciationResult {
+        val target = normalize(expected)
+        val user = normalize(spoken)
+
+        if (target.isEmpty() && user.isEmpty()) {
+            return PronunciationResult(
+                score = 1f,
+                summary = "Керемет",
+                detail = "Салыстыруға сөйлем жоқ; анық сөйлеп көріңіз.",
+                wordFeedbacks = emptyList(),
+                allWordsWrong = false,
+            )
+        }
+
+        if (user.isEmpty()) {
+            val missingOnly = analyzeWords(target, user)
+            return PronunciationResult(
+                score = 0f,
+                summary = "Дауыс анықталмады",
+                detail = buildDetailKk(missingOnly, 0f),
+                wordFeedbacks = missingOnly,
+                allWordsWrong = missingOnly.any { it.status == WordMatchStatus.MISSING },
+            )
+        }
+
+        val wordFeedbacks = analyzeWords(target, user)
+        val expectedWords = target.split(' ').filter { it.isNotBlank() }
+        val correctCount = wordFeedbacks.count { it.status == WordMatchStatus.CORRECT }
+        val allWordsWrong = expectedWords.isNotEmpty() && correctCount == 0
+
+        if (target == user) {
+            return PronunciationResult(
+                score = 1f,
+                summary = "Керемет",
+                detail = "Айтылуы үлгіге өте жақын.",
+                wordFeedbacks = wordFeedbacks,
+                allWordsWrong = false,
+            )
+        }
+
+        val charSim = characterSimilarity(target, user)
+        val wordSim = wordSimilarity(target, user)
+        val score = (0.55f * charSim + 0.45f * wordSim).coerceIn(0f, 1f)
+        // summary and detail generation continue in full source file
+    }
+}
+
+
+--- 6. AuthRepository.kt (register / login) ---
+    suspend fun register(
+        email: String,
+        password: String,
+        confirmPassword: String,
+        displayName: String,
+    ): AuthResult {
+        val normalized = email.trim().lowercase()
+        val nameResult = validateDisplayNameInput(displayName)
+        if (nameResult != null) return AuthResult.Error(nameResult)
+        if (!isValidEmail(normalized)) {
+            return AuthResult.Error("Enter a valid email address.")
+        }
+        if (password.length < 6) {
+            return AuthResult.Error("Password must be at least 6 characters.")
+        }
+        if (password != confirmPassword) {
+            return AuthResult.Error("Passwords do not match.")
+        }
+        val map = readCredentialsMap()
+        if (map.containsKey(normalized)) {
+            return AuthResult.Error("An account with this email already exists.")
+        }
+        val hash = sha256Base64(password)
+        val updated = map + (normalized to hash)
+        val trimmedName = displayName.trim()
+        dataStore.edit { prefs ->
+            prefs[credentialsKey] = encodeCredentials(updated)
+            prefs[sessionEmailKey] = normalized
+            prefs[sessionDisplayNameKey] = trimmedName
+            prefs[displayNamesKey] = encodeDisplayMap(readDisplayMap(prefs) + (normalized to trimmedName))
+        }
+        return AuthResult.Success
+    }
+
+    suspend fun login(email: String, password: String): AuthResult {
+        val normalized = email.trim().lowercase()
+        if (normalized.isBlank()) {
+            return AuthResult.Error("Enter your email.")
+        }
+        val map = readCredentialsMap()
+        val expected = map[normalized] ?: return AuthResult.Error("Invalid email or password.")
+        val hash = sha256Base64(password)
+        if (hash != expected) {
+            return AuthResult.Error("Invalid email or password.")
+        }
+        val prefsSnapshot = dataStore.data.first()
+        val display = readDisplayMap(prefsSnapshot)[normalized].orEmpty().ifBlank {
+            fallbackNameFromEmail(normalized)
+        }
+        dataStore.edit {
+            it[sessionEmailKey] = normalized
+            it[sessionDisplayNameKey] = display
+        }
+        return AuthResult.Success
+    }
+
+
+--- 7. AdminTab.kt — панель табтары ---
+package com.example.voiceenglish.admin
+
+enum class AdminTab(val title: String) {
+    Overview("Шолу"),
+    Words("Сөздер"),
+    Players("Ойыншылар"),
+    Mastery("Мастерство"),
+    Voice("Дыбыс"),
+    Profiles("Профиль"),
+    Content("Контент"),
+}
+
+
+--- 8. AdminCredentialVerifier.kt ---
+package com.example.voiceenglish.admin
+
+import com.example.voiceenglish.BuildConfig
+import com.example.voiceenglish.util.PasswordHash
+
+object AdminCredentialVerifier {
+
+    fun isConfigured(): Boolean =
+        BuildConfig.ADMIN_EMAIL.isNotBlank() && BuildConfig.ADMIN_PASSWORD_HASH.isNotBlank()
+
+    fun verify(email: String, password: String): Boolean {
+        if (!isConfigured()) return false
+        val normalizedEmail = email.trim().lowercase()
+        if (normalizedEmail != BuildConfig.ADMIN_EMAIL.trim().lowercase()) return false
+        return PasswordHash.sha256Base64(password) == BuildConfig.ADMIN_PASSWORD_HASH
+    }
+}
+
+
+--- 9. AdminLoginScreen.kt (фрагмент) ---
+@Composable
+fun AdminLoginScreen(viewModel: AdminViewModel, onLoginSuccess: () -> Unit, ...) {
+    // Email + password fields
+    // AdminCredentialVerifier.isConfigured() check
+    // viewModel.login(email, password) { err -> ... onLoginSuccess() }
+}
+
+
+--- 10. AdminPanelScreen.kt (фрагмент) ---
+@Composable
+fun AdminPanelScreen(viewModel: AdminViewModel, onLogout: () -> Unit, ...) {
+    // ScrollableTabRow: Overview, Words, Players, Mastery, Voice, Profiles, Content
+    // FAB for CRUD tabs; refreshAll(); logout
+    when (state.selectedTab) {
+        AdminTab.Overview -> AdminOverviewTab(...)
+        AdminTab.Words -> AdminWordsTab(...)
+        AdminTab.Players -> AdminPlayersTab(...)
+        // ...
+    }
+}
+
+
+--- 11. AdminRepository.kt (dashboard) ---
+data class AdminDashboard(
+    val wordCount: Int = 0,
+    val playerCount: Int = 0,
+    val masteryRowCount: Int = 0,
+    val voiceProgressRowCount: Int = 0,
+    val profileCount: Int = 0,
+)
+
+suspend fun fetchDashboard(client: SupabaseClient): AdminDashboard {
+    val words = fetchAllWords(client)
+    val players = fetchAllPlayerProgress(client)
+    // ... mastery, voice, profiles
+    return AdminDashboard(wordCount = words.size, playerCount = players.size, ...)
+}
+
+
+--- 12. VoiceExerciseCatalog.kt (фрагмент) ---
+    val exercises: List<VoiceExerciseDef> = listOf(
+        VoiceExerciseDef(
+            id = "exercise_01",
+            title = "Қадам 1 — Сәлемдесу",
+            shortDescription = "Өте қысқа сәлемдесу сөздері; дауысты анық айтыңыз.",
+            lines = listOf(
+                L("Hello.", "Сәлем."),
+                L("Hi there.", "Сәлем, қалайсың?"),
+            ),
+        ),
+        VoiceExerciseDef(
+            id = "exercise_02",
+            title = "Қадам 2 — Сәлеметтесу",
+            shortDescription = "Таң және кеш сәлемі.",
+            lines = listOf(
+                L("Good morning.", "Қайырлы таң."),
+                L("Good evening.", "Қайырлы кеш."),
+            ),
+        ),
+        // exercise_03 .. exercise_20 — толық код VoiceExerciseCatalog.kt файлында
+    )
+
+
+--- 13. AndroidManifest.xml ---
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:name=".VoiceEnglishApplication"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.VoiceEnglish">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+
+
+--- 14. SupabaseGameSchema — SQL (KDoc) ---
+create table if not exists public.vocab_words (
+  id text primary key,
+  english text not null,
+  kazakh text not null,
+  example_en text not null,
+  difficulty int not null default 2
+);
+create table if not exists public.vocab_mastery (
+  user_id text not null,
+  word_id text not null references public.vocab_words (id) on delete cascade,
+  unlocked boolean not null default false,
+  correct_count int not null default 0,
+  primary key (user_id, word_id)
+);
+create table if not exists public.player_progress (
+  user_id text primary key,
+  total_xp int not null default 0,
+  picture_round_index int not null default 0,
+  day_streak int not null default 0,
+  last_active_date text
+);
+create table if not exists public.voice_exercise_progress (
+  user_id text not null,
+  exercise_id text not null,
+  passed_phrase_mask int not null default 0,
+  completed boolean not null default false,
+  primary key (user_id, exercise_id)
+);
+
+
+================================================================================
+Толық көз код: app/src/main/java/com/example/voiceenglish/
+================================================================================

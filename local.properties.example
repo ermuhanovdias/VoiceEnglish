@@ -1,0 +1,10 @@
+# Copy to local.properties and fill in your values (never commit local.properties).
+sdk.dir=C\:\\Users\\YOUR_USER\\AppData\\Local\\Android\\Sdk
+
+# Optional: Supabase (https://supabase.com)
+supabase.url=https://YOUR_PROJECT.supabase.co
+supabase.anon.key=YOUR_ANON_KEY
+
+# Optional: admin panel (demo credentials hashed at build time)
+admin.email=admin@example.com
+admin.password=your_secure_password
